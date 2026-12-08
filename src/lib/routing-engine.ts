@@ -1,10 +1,4 @@
-import {
-  GoogleGenAI,
-  ThinkingLevel,
-  Type,
-  type GenerateContentParameters,
-  type Part,
-} from '@google/genai';
+import type { GenerateContentParameters, Part } from '@google/genai';
 import type {
   DuplicateMatch,
   IssueCategory,
@@ -250,11 +244,7 @@ interface GeminiRoutingPayload {
 }
 
 function resolveGeminiApiKey(explicitKey?: string): string | null {
-  const envKey =
-    typeof import.meta !== 'undefined' && import.meta.env
-      ? (import.meta.env as Record<string, string | undefined>).VITE_GEMINI_API_KEY
-      : undefined;
-  const raw = (explicitKey ?? envKey ?? '').trim();
+  const raw = (explicitKey ?? '').trim();
   if (!raw) return null;
   if (PLACEHOLDER_API_KEY_PATTERNS.some((pattern) => pattern.test(raw))) {
     return null;
@@ -371,17 +361,81 @@ export function predictIssueRouting(input: {
   };
 }
 
+function buildPredictionFromPayload(
+  parsed: GeminiRoutingPayload,
+  input: AIRoutingInput,
+  fallback: RoutingPrediction,
+  hasPhoto: boolean,
+  log: (engine: 'Gemini AI' | 'Deterministic fallback', details: Record<string, unknown>) => void
+): RoutingPrediction {
+  const aiCategory = VALID_CATEGORIES.has(parsed.category as IssueCategory)
+    ? (parsed.category as IssueCategory)
+    : fallback.category;
+  const aiPriority = VALID_PRIORITIES.has(parsed.priority as TicketPriority)
+    ? (parsed.priority as TicketPriority)
+    : fallback.suggestedPriority;
+
+  const resolvedCategory: IssueCategory =
+    input.overrideCategory && input.overrideCategory !== 'auto'
+      ? input.overrideCategory
+      : aiCategory;
+  const resolvedPriority: TicketPriority =
+    input.overridePriority && input.overridePriority !== 'auto'
+      ? input.overridePriority
+      : aiPriority;
+
+  const department =
+    CAMPUS_DEPARTMENTS.find((dept) => dept.categories.includes(resolvedCategory)) ??
+    CAMPUS_DEPARTMENTS[0];
+  const sla = SLA_POLICIES[resolvedPriority];
+
+  const rawConfidence =
+    typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence)
+      ? Math.min(0.99, Math.max(0.55, Number(parsed.confidence.toFixed(2))))
+      : fallback.confidence;
+  const confidence =
+    input.overrideCategory && input.overrideCategory !== 'auto' ? 1 : rawConfidence;
+
+  const diagnosticNote =
+    sanitizeText(parsed.diagnosticNote ?? '', 200) || DEFAULT_DIAGNOSTIC_NOTES[resolvedCategory];
+  const semanticDuplicateReason = sanitizeText(parsed.semanticDuplicateReason ?? '', 180) || undefined;
+
+  log('Gemini AI', {
+    model: GEMINI_ROUTING_MODEL,
+    category: resolvedCategory,
+    priority: resolvedPriority,
+    confidence,
+    hasPhoto,
+  });
+
+  return {
+    category: resolvedCategory,
+    categoryLabel: CATEGORY_LABELS[resolvedCategory],
+    departmentId: department.id,
+    departmentName: department.name,
+    assignedTechnician: DEPARTMENT_TECHNICIANS[resolvedCategory],
+    suggestedPriority: resolvedPriority,
+    slaResolutionHours: sla.resolutionTargetHours,
+    confidence,
+    matchedKeywords: fallback.matchedKeywords,
+    routingEngine: 'gemini',
+    diagnosticNote,
+    semanticDuplicateReason,
+  };
+}
+
 /**
  * Context-aware hybrid routing using Gemini AI (`@google/genai` with `gemini-4-hydrogen`)
- * when `VITE_GEMINI_API_KEY` (or an injected test client) is available, automatically
- * falling back to {@link predictIssueRouting} on missing key, network failure, or >2.5s timeout.
+ * via the server-side `/api/routing/predict` endpoint (or an injected test client),
+ * automatically falling back to {@link predictIssueRouting} on missing key, network failure,
+ * or >2.5s timeout.
  */
 export async function predictIssueRoutingWithAI(
   input: AIRoutingInput,
   options: AIRoutingOptions = {}
 ): Promise<RoutingPrediction> {
   const fallback = predictIssueRouting(input);
-  const apiKey = resolveGeminiApiKey(options.apiKey);
+  const explicitKey = resolveGeminiApiKey(options.apiKey);
   const timeoutMs = options.timeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS;
   const log = (engine: 'Gemini AI' | 'Deterministic fallback', details: Record<string, unknown>) => {
     if (!options.silentLog) {
@@ -389,7 +443,7 @@ export async function predictIssueRoutingWithAI(
     }
   };
 
-  if (!options.aiClient && !apiKey) {
+  if (options.apiKey !== undefined && !explicitKey && !options.aiClient) {
     log('Deterministic fallback', {
       reason: 'api_key_unconfigured',
       category: fallback.category,
@@ -398,17 +452,93 @@ export async function predictIssueRoutingWithAI(
     return fallback;
   }
 
-  const client: GeminiRoutingClient =
-    options.aiClient ??
-    new GoogleGenAI({
-      apiKey: apiKey!,
-    });
-
   const cleanTitle = sanitizeText(input.title, 140);
   const cleanDescription = sanitizeText(input.description, 1000);
   const cleanBuilding = sanitizeText(input.building ?? '', 100);
   const cleanRoom = sanitizeText(input.roomOrArea ?? '', 80);
+  const firstPhotoPart = parseBase64ImagePart(input.photos?.[0]?.dataUrl);
 
+  if (!options.aiClient) {
+    if (typeof window === 'undefined' || typeof fetch !== 'function') {
+      log('Deterministic fallback', {
+        reason: 'api_key_unconfigured',
+        category: fallback.category,
+        priority: fallback.suggestedPriority,
+      });
+      return fallback;
+    }
+
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
+    try {
+      const response = await fetch('/api/routing/predict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          title: cleanTitle,
+          description: cleanDescription,
+          building: cleanBuilding,
+          floor: input.floor,
+          roomOrArea: cleanRoom,
+          photos: (input.photos ?? []).slice(0, 3).map((p) => ({
+            name: sanitizeFileName(p.name),
+            dataUrl: p.dataUrl,
+          })),
+          candidateDuplicates: (input.candidateDuplicates ?? []).slice(0, 3).map((t) => ({
+            id: t.id,
+            title: sanitizeText(t.title, 80),
+            building: t.location.building,
+            roomOrArea: t.location.roomOrArea,
+            category: t.category,
+          })),
+          timeoutMs,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Routing proxy returned ${response.status}`);
+      }
+
+      const payload = (await response.json()) as {
+        fallback?: boolean;
+        reason?: string;
+        data?: GeminiRoutingPayload;
+      };
+      if (payload.fallback || !payload.data) {
+        log('Deterministic fallback', {
+          reason: payload.reason ?? 'unavailable',
+          category: fallback.category,
+          priority: fallback.suggestedPriority,
+        });
+        return fallback;
+      }
+
+      return buildPredictionFromPayload(
+        payload.data,
+        input,
+        fallback,
+        Boolean(firstPhotoPart),
+        log
+      );
+    } catch {
+      log('Deterministic fallback', {
+        reason: timedOut ? 'timeout' : 'unavailable',
+        category: fallback.category,
+        priority: fallback.suggestedPriority,
+      });
+      return fallback;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const client = options.aiClient;
   const photoNames = (input.photos ?? [])
     .slice(0, 3)
     .map((p) => sanitizeFileName(p.name));
@@ -433,7 +563,6 @@ export async function predictIssueRoutingWithAI(
   ].join('\n');
 
   const parts: Part[] = [{ text: promptText }];
-  const firstPhotoPart = parseBase64ImagePart(input.photos?.[0]?.dataUrl);
   if (firstPhotoPart) {
     parts.unshift(firstPhotoPart);
   }
@@ -448,35 +577,35 @@ export async function predictIssueRoutingWithAI(
       config: {
         systemInstruction:
           'You are the CampusMitra smart campus facility triage classifier. Respond strictly in JSON matching the schema with a concise single-sentence technician diagnostic note.',
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        thinkingConfig: { thinkingLevel: 'LOW' } as unknown as GenerateContentParameters['config'] extends { thinkingConfig?: infer T } ? T : never,
         responseMimeType: 'application/json',
         responseSchema: {
-          type: Type.OBJECT,
+          type: 'OBJECT',
           properties: {
             category: {
-              type: Type.STRING,
+              type: 'STRING',
               description:
                 'One of wifi_network, electrical, plumbing, mess_dining, hostel_maintenance, lab_equipment',
             },
             priority: {
-              type: Type.STRING,
+              type: 'STRING',
               description: 'One of low, medium, high, critical',
             },
             confidence: {
-              type: Type.NUMBER,
+              type: 'NUMBER',
               description: 'Routing confidence between 0.5 and 0.99',
             },
             diagnosticNote: {
-              type: Type.STRING,
+              type: 'STRING',
               description: 'Concise 1-sentence diagnostic hint for the assigned technician.',
             },
             semanticDuplicateReason: {
-              type: Type.STRING,
+              type: 'STRING',
               description: 'Optional 1-sentence semantic similarity note if matching an active ticket.',
             },
           },
           required: ['category', 'priority', 'confidence', 'diagnosticNote'],
-        },
+        } as unknown as NonNullable<GenerateContentParameters['config']>['responseSchema'],
       },
     });
 
@@ -494,60 +623,7 @@ export async function predictIssueRoutingWithAI(
     }
 
     const parsed = JSON.parse(rawText) as GeminiRoutingPayload;
-    const aiCategory = VALID_CATEGORIES.has(parsed.category as IssueCategory)
-      ? (parsed.category as IssueCategory)
-      : fallback.category;
-    const aiPriority = VALID_PRIORITIES.has(parsed.priority as TicketPriority)
-      ? (parsed.priority as TicketPriority)
-      : fallback.suggestedPriority;
-
-    const resolvedCategory: IssueCategory =
-      input.overrideCategory && input.overrideCategory !== 'auto'
-        ? input.overrideCategory
-        : aiCategory;
-    const resolvedPriority: TicketPriority =
-      input.overridePriority && input.overridePriority !== 'auto'
-        ? input.overridePriority
-        : aiPriority;
-
-    const department =
-      CAMPUS_DEPARTMENTS.find((dept) => dept.categories.includes(resolvedCategory)) ??
-      CAMPUS_DEPARTMENTS[0];
-    const sla = SLA_POLICIES[resolvedPriority];
-
-    const rawConfidence =
-      typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence)
-        ? Math.min(0.99, Math.max(0.55, Number(parsed.confidence.toFixed(2))))
-        : fallback.confidence;
-    const confidence =
-      input.overrideCategory && input.overrideCategory !== 'auto' ? 1 : rawConfidence;
-
-    const diagnosticNote =
-      sanitizeText(parsed.diagnosticNote ?? '', 200) || DEFAULT_DIAGNOSTIC_NOTES[resolvedCategory];
-    const semanticDuplicateReason = sanitizeText(parsed.semanticDuplicateReason ?? '', 180) || undefined;
-
-    log('Gemini AI', {
-      model: GEMINI_ROUTING_MODEL,
-      category: resolvedCategory,
-      priority: resolvedPriority,
-      confidence,
-      hasPhoto: Boolean(firstPhotoPart),
-    });
-
-    return {
-      category: resolvedCategory,
-      categoryLabel: CATEGORY_LABELS[resolvedCategory],
-      departmentId: department.id,
-      departmentName: department.name,
-      assignedTechnician: DEPARTMENT_TECHNICIANS[resolvedCategory],
-      suggestedPriority: resolvedPriority,
-      slaResolutionHours: sla.resolutionTargetHours,
-      confidence,
-      matchedKeywords: fallback.matchedKeywords,
-      routingEngine: 'gemini',
-      diagnosticNote,
-      semanticDuplicateReason,
-    };
+    return buildPredictionFromPayload(parsed, input, fallback, Boolean(firstPhotoPart), log);
   } catch {
     log('Deterministic fallback', {
       reason: timedOut ? 'timeout' : 'unavailable',

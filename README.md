@@ -22,7 +22,7 @@ CampusMitra opens directly into the live workspace with **zero sign-in or sign-u
 Traditional campus issue reporting relies on scattered emails, paper registers, or messaging groups where duplicate complaints pile up, urgent safety hazards sit unseen, and students receive no status updates. CampusMitra addresses this end-to-end:
 
 1. **Frictionless Photo & Text Intake (Students Only):** Students submit a 3-step report with exact building/floor/room metadata, either via a quick photo upload (`JPG`, `PNG`, `WebP`, max `5 MB`, up to 3 photos) or a structured text report.
-2. **Hybrid Gemini AI + Instant Deterministic Routing:** `predictIssueRoutingWithAI()` optionally calls Gemini (`@google/genai`, `gemini-4-hydrogen` via `VITE_GEMINI_API_KEY`) using both issue text and attached photo context to predict category, priority/SLA tier, semantic duplicate reasoning, and a concise 1-sentence technician diagnostic note—while automatically falling back to the zero-latency deterministic engine `predictIssueRouting()` whenever the key is unconfigured, offline, or exceeds `2.5s`.
+2. **Hybrid Gemini AI + Instant Deterministic Routing:** `predictIssueRoutingWithAI()` optionally delegates classification to the server-side Express `/api/routing/predict` endpoint in `server.ts` (which calls `@google/genai` `gemini-4-hydrogen` using `GEMINI_API_KEY` on the server, never exposed in the client bundle) with issue text and attached photo context to predict category, priority/SLA tier, semantic duplicate reasoning, and a concise 1-sentence technician diagnostic note—while automatically falling back to the zero-latency deterministic engine `predictIssueRouting()` whenever the key is unconfigured, offline, or exceeds `2.5s`.
 3. **Real-Time Duplicate Suppression:** `detectDuplicateTickets()` computes Jaccard keyword similarity combined with building, room, and category proximity against open tickets—allowing students to **upvote / merge** into an active ticket (incrementing `upvotes` and `mergedCount`) instead of creating noise.
 4. **Role-Scoped Operations & SLA Visibility:** Students track their own tickets, Department Staff manage only their assigned department queue, and Facilities Admins monitor campus-wide triage, building hotspots, and SLA compliance trends.
 
@@ -66,11 +66,12 @@ Traditional campus issue reporting relies on scattered emails, paper registers, 
 ### Folder Structure
 
 ```text
-.env.example                         # Firebase VITE_FIREBASE_* & optional VITE_GEMINI_API_KEY template
+.env.example                         # Optional Firebase VITE_FIREBASE_* & server-side GEMINI_API_KEY template
 eslint.config.mjs                    # Security rules linter (@firebase/eslint-plugin-security-rules)
 firebase-applet-config.example.json  # Safe Firebase Web SDK config template (copy locally or use .env.local)
 firebase-blueprint.json              # Firestore collections & schema definitions
 firestore.rules                      # Hardened field-level Firestore security rules
+server.ts                            # Express server + Vite middleware + /api/routing/predict Gemini proxy
 src/
 ├── app/                         # Route-level pages
 │   ├── admin/                   # Admin campus-wide ticket triage
@@ -114,28 +115,30 @@ CampusMitra combines **optional Gemini AI classification** (`@google/genai` with
 
 ### 1. Environment Variables
 
-Copy `.env.example` to `.env.local` to configure optional Gemini AI routing and Firebase credentials:
+Copy `.env.example` to `.env.local` to configure the optional server-side Gemini AI key and optional client-side `VITE_FIREBASE_*` credentials:
 
 ```env
-# Optional: Gemini AI hybrid issue classifier (instant deterministic fallback when unset or >2.5s)
-VITE_GEMINI_API_KEY="MY_GEMINI_API_KEY"
+# Optional: Server-side Gemini AI key read by server.ts for /api/routing/predict only (never bundled to the browser)
+# Leave empty to use the offline deterministic routing engine
+GEMINI_API_KEY="MY_GEMINI_API_KEY"
 
+# Optional: Client-side Firebase Web SDK variables (leave empty for local demo mode)
 VITE_FIREBASE_API_KEY="YOUR_FIREBASE_API_KEY"
-VITE_FIREBASE_AUTH_DOMAIN="your-project-id.firebaseapp.com"
-VITE_FIREBASE_PROJECT_ID="your-project-id"
-VITE_FIREBASE_STORAGE_BUCKET="your-project-id.firebasestorage.app"
-VITE_FIREBASE_MESSAGING_SENDER_ID="YOUR_MESSAGING_SENDER_ID"
 VITE_FIREBASE_APP_ID="1:000000000000:web:0000000000000000000000"
+VITE_FIREBASE_AUTH_DOMAIN="your-project-id.firebaseapp.com"
 # Optional: named Firestore database ID (omit for "(default)")
 VITE_FIREBASE_DATABASE_ID=""
 # Optional: force local demo mode even when Firebase config is present
 VITE_FIREBASE_DEMO_MODE="false"
+VITE_FIREBASE_MESSAGING_SENDER_ID="YOUR_MESSAGING_SENDER_ID"
+VITE_FIREBASE_PROJECT_ID="your-project-id"
+VITE_FIREBASE_STORAGE_BUCKET="your-project-id.firebasestorage.app"
 ```
 
-- **Hybrid AI Routing (`src/lib/routing-engine.ts`):** When `VITE_GEMINI_API_KEY` is configured, `predictIssueRoutingWithAI()` calls `gemini-4-hydrogen` with structured JSON output (`responseSchema`), photo `inlineData` (when attached), and active duplicate candidates to generate a category, priority/SLA tier, 1-sentence technician diagnostic note, and semantic duplicate explanation. If the key is absent, offline, or latency exceeds `2.5s`, it immediately returns the deterministic keyword routing result and logs `[CampusMitra] Routing engine: Gemini AI` or `[CampusMitra] Routing engine: Deterministic fallback`. *(Production note: proxy Gemini API requests through a server-side `/api/*` route so secrets are never shipped in browser bundles.)*
-- **Firebase Config Precedence (`src/lib/firebase-config.ts`):**
+- **Hybrid AI Routing (`server.ts` + `src/lib/routing-engine.ts`):** When `GEMINI_API_KEY` is configured on the server, the Express `POST /api/routing/predict` endpoint in `server.ts` reads `process.env.GEMINI_API_KEY` server-side (never exposed in the client bundle) and calls `gemini-4-hydrogen` with structured JSON output (`responseSchema`), photo `inlineData` (when attached), and active duplicate candidates to generate a category, priority/SLA tier, 1-sentence technician diagnostic note, and semantic duplicate explanation. From the browser, `predictIssueRoutingWithAI()` requests `/api/routing/predict`; if the key is absent, offline, or latency exceeds `2.5s`, it immediately returns the deterministic keyword routing result and logs `[CampusMitra] Routing engine: Gemini AI` or `[CampusMitra] Routing engine: Deterministic fallback`.
+- **Firebase Config Precedence (`src/lib/firebase-config.ts` & `src/lib/firebase.ts`):**
   1. `VITE_FIREBASE_DEMO_MODE="true"` → local demo mode (`localStorage` + seeded campus tickets).
-  2. Valid `VITE_FIREBASE_*` environment variables → live Firebase (recommended for GitHub/CI and production deployments).
+  2. Valid optional client-side `VITE_FIREBASE_*` environment variables → live Firebase (recommended for GitHub/CI and production deployments).
   3. Optional local gitignored config copied from `firebase-applet-config.example.json` (when present with non-placeholder values) → live Firebase.
   4. Missing or placeholder values → safe local demo mode so previews, CI builds, and unit tests always work out of the box without committing credentials.
 
@@ -191,6 +194,32 @@ Unauthorized URLs display a clean `AccessRestricted` fallback with a one-click r
 
 ---
 
+## Testing Strategy
+
+CampusMitra uses a two-layer automated testing strategy so pure domain engines and interactive UI flows are both verified independently:
+
+- **Node Domain & Security Unit Tests (`npm test`):** Runs `tsx --test src/lib/*.test.ts` (**76 tests across 15 suites**). Covers deterministic and hybrid AI routing (`routing-engine.test.ts`), ticket persistence/serialization/state transitions (`ticket-storage.test.ts`), SLA and building hotspot analytics (`analytics-engine.test.ts`), RBAC route/department/action guards (`rbac.test.ts`), photo MIME/size/path validation (`photo-upload.test.ts`), form validation (`validation.test.ts`), Firebase config precedence (`firebase-config.test.ts`), XSS/URL sanitization (`sanitize.test.ts`), SLA progress/relative-time formatting (`utils.test.ts`), structured Firestore error diagnostics (`firebase-errors.test.ts`), and end-to-end workflows (`workflow.test.ts`).
+- **Vitest + Testing Library UI & Hook Tests (`npm run test:ui`):** Runs `vitest run` in `jsdom` (**7 tests across 6 test files**). Covers interactive user workflows and accessibility semantics (`role`, `aria-pressed`, `aria-selected`, `aria-current`, `role="alert"`) for `DuplicateMatchModal`, `ThemeToggle`, `AccessRestricted`, `ReportLocationFields`, `ReportIssuePage`, and `useAuth` in local demo mode.
+
+---
+
+## Architecture Decisions
+
+- **Pure Engines in `src/lib/`:** All routing, duplicate matching, SLA math, analytics aggregation, input sanitization, RBAC rules, and form validation live in framework-agnostic TypeScript modules so they execute identically in Node unit tests and browser bundles.
+- **React Contexts & Hooks for Orchestration:** `useAuth`, `useTickets`, `useRouter`, and `useTheme` isolate persistence (Cloud Firestore + `localStorage` fallback), optimistic UI state, and History-API navigation away from presentational components.
+- **Server-Side AI Proxy & Deterministic Fallback:** `server.ts` proxies optional Gemini classification requests via `/api/routing/predict` using `GEMINI_API_KEY` (never exposed to browser bundles) with a `2.5s` timeout ceiling. Whenever the key is unset, offline, or slow, `predictIssueRouting()` delivers instantaneous deterministic routing.
+- **Scoped Diagnostics:** Structured `[CampusMitra]` `console.info` lifecycle logs and `firebase-errors.ts` metadata aid troubleshooting without leaking PII or credentials.
+
+---
+
+## Responsible AI Use
+
+- **Minimal Data Transmission:** Issue text and at most the first attached raster photo (capped inline size) are sent to Google Gemini (`gemini-4-hydrogen`) only when `GEMINI_API_KEY` is configured on the server.
+- **Untrusted Input Handling & Output Clamping:** All user-entered titles, descriptions, locations, and filenames are stripped of HTML/control characters and length-bounded before prompt construction; AI JSON responses are strictly schema-validated against allowlisted categories/priorities, clamped to `[0.55, 0.99]` confidence, and sanitized before display.
+- **Timeout & Offline Resilience:** Every AI classification call is bounded by a `2.5s` timeout (`AbortController` + `Promise.race`) and transparently falls back to the offline deterministic routing engine with zero disruption to student reporting.
+
+---
+
 ## Development, Testing & Build Commands
 
 ```bash
@@ -200,24 +229,36 @@ npm install
 # 2. Start local development server (http://localhost:3000)
 npm run dev
 
-# 3. Run all 64 automated unit & workflow tests (hybrid AI routing, ticket storage, XSS/photo security, SLA, analytics, RBAC, Firebase config)
-npm test
+# 3. Run strict TypeScript typecheck
+npm run typecheck
 
-# 4. Run strict TypeScript type-check (strict, noUnusedLocals, noUnusedParameters)
+# 4. Run TypeScript check and Firestore security rules lint
 npm run lint
 
-# 5. Lint Firestore security rules
-npx eslint firestore.rules
+# 5. Run all 76 Node unit & workflow tests
+npm test
 
-# 6. Build production bundle
+# 6. Run all 7 Vitest + Testing Library UI & hook tests
+npm run test:ui
+
+# 7. Audit dependencies for high/critical vulnerabilities
+npm run audit
+
+# 8. Build production bundle (dist/assets/index-*.js: 1,946.30 kB / 557.46 kB gzip)
 npm run build
+
+# 9. Run full CI verification pipeline (typecheck + lint + test + test:ui + build)
+npm run ci
 ```
 
 ### Verification Status
 
-| Check | Command | Status |
+| Check | Command | Measured Result |
 | :--- | :--- | :--- |
-| Automated Unit & Workflow Tests | `npm test` | Passing (64/64 tests across 8 test files) |
-| Strict TypeScript Check | `npm run lint` | Passing (0 errors) |
-| Firestore Security Rules Lint | `npx eslint firestore.rules` | Passing (0 errors, 0 warnings) |
-| Production Bundle Build | `npm run build` | Passing |
+| Strict TypeScript Check | `npm run typecheck` | Passing (0 errors) |
+| Typecheck & Firestore Rules Lint | `npm run lint` | Passing (0 errors, 0 warnings) |
+| Node Unit & Workflow Tests | `npm test` | Passing (76/76 tests across 15 suites) |
+| Vitest UI & Hook Tests | `npm run test:ui` | Passing (7/7 tests across 6 files) |
+| Dependency Security Audit | `npm run audit` | Passing (0 high/critical vulnerabilities) |
+| Production Bundle Build | `npm run build` | Passing (`1,946.30 kB` JS / `557.46 kB` gzip, `97.84 kB` CSS) |
+| End-to-End CI Pipeline | `npm run ci` | Passing |

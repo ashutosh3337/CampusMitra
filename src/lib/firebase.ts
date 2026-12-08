@@ -25,9 +25,7 @@ const firstAppletConfig: FirebaseAppletConfig | null = firstAppletModule
   : null;
 
 const runtimeEnv: FirebaseEnvSource =
-  typeof import.meta !== 'undefined' && import.meta.env
-    ? (import.meta.env as unknown as FirebaseEnvSource)
-    : {};
+  typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : {};
 
 const resolution = resolveFirebaseConfig(runtimeEnv, firstAppletConfig);
 
