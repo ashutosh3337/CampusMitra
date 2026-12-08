@@ -28,14 +28,14 @@ test('resolveFirebaseConfig rejects placeholder env values and falls back to dem
 test('resolveFirebaseConfig prefers valid VITE_FIREBASE_* env vars over applet config', () => {
   const result = resolveFirebaseConfig(
     {
-      VITE_FIREBASE_API_KEY: 'AIzaSyTestEnvKey1234567890',
+      VITE_FIREBASE_API_KEY: 'test-env-api-key-1234567890',
       VITE_FIREBASE_AUTH_DOMAIN: 'campusmitra-prod.firebaseapp.com',
       VITE_FIREBASE_PROJECT_ID: 'campusmitra-prod',
       VITE_FIREBASE_APP_ID: '1:123456789:web:abcdef123456',
       VITE_FIREBASE_DATABASE_ID: 'campusmitra-db',
     },
     {
-      apiKey: 'AIzaSyAppletFallbackKey999',
+      apiKey: 'test-applet-fallback-key-999',
       authDomain: 'applet-project.firebaseapp.com',
       projectId: 'applet-project',
       appId: '1:999999999:web:ffffff999999',
@@ -45,7 +45,7 @@ test('resolveFirebaseConfig prefers valid VITE_FIREBASE_* env vars over applet c
   assert.equal(result.isConfigured, true);
   assert.equal(result.source, 'env');
   assert.deepEqual(result.config, {
-    apiKey: 'AIzaSyTestEnvKey1234567890',
+    apiKey: 'test-env-api-key-1234567890',
     authDomain: 'campusmitra-prod.firebaseapp.com',
     projectId: 'campusmitra-prod',
     storageBucket: 'campusmitra-prod.firebasestorage.app',
@@ -55,11 +55,50 @@ test('resolveFirebaseConfig prefers valid VITE_FIREBASE_* env vars over applet c
   });
 });
 
+test('resolveFirebaseConfig reads VITE_FIREBASE_* env vars cleanly when applet config file is absent', () => {
+  const result = resolveFirebaseConfig(
+    {
+      VITE_FIREBASE_API_KEY: 'test-ci-env-api-key-789012',
+      VITE_FIREBASE_AUTH_DOMAIN: 'campusmitra-ci.firebaseapp.com',
+      VITE_FIREBASE_PROJECT_ID: 'campusmitra-ci',
+      VITE_FIREBASE_STORAGE_BUCKET: 'campusmitra-ci.firebasestorage.app',
+      VITE_FIREBASE_MESSAGING_SENDER_ID: '555666777888',
+      VITE_FIREBASE_APP_ID: '1:555666777888:web:112233445566',
+    },
+    undefined
+  );
+
+  assert.equal(result.isConfigured, true);
+  assert.equal(result.source, 'env');
+  assert.equal(result.config?.projectId, 'campusmitra-ci');
+  assert.equal(result.config?.storageBucket, 'campusmitra-ci.firebasestorage.app');
+  assert.equal(result.config?.messagingSenderId, '555666777888');
+});
+
+test('resolveFirebaseConfig rejects firebase-applet-config.example.json placeholders and falls back to demo mode', () => {
+  const result = resolveFirebaseConfig(
+    {},
+    {
+      projectId: 'YOUR_PROJECT_ID',
+      appId: 'YOUR_APP_ID',
+      apiKey: 'YOUR_FIREBASE_API_KEY',
+      authDomain: 'YOUR_AUTH_DOMAIN',
+      storageBucket: 'YOUR_STORAGE_BUCKET',
+      messagingSenderId: 'YOUR_MESSAGING_SENDER_ID',
+      firestoreDatabaseId: '',
+    }
+  );
+
+  assert.equal(result.isConfigured, false);
+  assert.equal(result.source, 'demo');
+  assert.equal(result.config, null);
+});
+
 test('resolveFirebaseConfig falls back to provisioned applet config when env vars are absent', () => {
   const result = resolveFirebaseConfig(
     {},
     {
-      apiKey: 'AIzaSyAppletFallbackKey999',
+      apiKey: 'test-applet-fallback-key-999',
       authDomain: 'applet-project.firebaseapp.com',
       projectId: 'applet-project',
       storageBucket: 'applet-project.firebasestorage.app',
@@ -79,13 +118,13 @@ test('resolveFirebaseConfig forces demo mode when VITE_FIREBASE_DEMO_MODE is tru
   const result = resolveFirebaseConfig(
     {
       VITE_FIREBASE_DEMO_MODE: 'true',
-      VITE_FIREBASE_API_KEY: 'AIzaSyTestEnvKey1234567890',
+      VITE_FIREBASE_API_KEY: 'test-env-api-key-1234567890',
       VITE_FIREBASE_AUTH_DOMAIN: 'campusmitra-prod.firebaseapp.com',
       VITE_FIREBASE_PROJECT_ID: 'campusmitra-prod',
       VITE_FIREBASE_APP_ID: '1:123456789:web:abcdef123456',
     },
     {
-      apiKey: 'AIzaSyAppletFallbackKey999',
+      apiKey: 'test-applet-fallback-key-999',
       authDomain: 'applet-project.firebaseapp.com',
       projectId: 'applet-project',
       appId: '1:999999999:web:ffffff999999',
@@ -101,7 +140,7 @@ test('isValidFirebaseConfig requires apiKey, authDomain, projectId, and appId', 
   assert.equal(isValidFirebaseConfig(null), false);
   assert.equal(
     isValidFirebaseConfig({
-      apiKey: 'AIzaSyValidKey123',
+      apiKey: 'test-valid-key-123',
       authDomain: 'campusmitra.firebaseapp.com',
       projectId: 'campusmitra',
     }),
@@ -109,7 +148,7 @@ test('isValidFirebaseConfig requires apiKey, authDomain, projectId, and appId', 
   );
   assert.equal(
     isValidFirebaseConfig({
-      apiKey: 'AIzaSyValidKey123',
+      apiKey: 'test-valid-key-123',
       authDomain: 'campusmitra.firebaseapp.com',
       projectId: 'campusmitra',
       appId: '1:12345:web:abc',

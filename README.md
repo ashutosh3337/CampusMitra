@@ -66,11 +66,11 @@ Traditional campus issue reporting relies on scattered emails, paper registers, 
 ### Folder Structure
 
 ```text
-.env.example                     # Firebase VITE_FIREBASE_* & optional VITE_GEMINI_API_KEY template
-eslint.config.mjs                # Security rules linter (@firebase/eslint-plugin-security-rules)
-firebase-applet-config.json      # Provisioned Firebase Web SDK configuration (optional fallback)
-firebase-blueprint.json          # Firestore collections & schema definitions
-firestore.rules                  # Hardened field-level Firestore security rules
+.env.example                         # Firebase VITE_FIREBASE_* & optional VITE_GEMINI_API_KEY template
+eslint.config.mjs                    # Security rules linter (@firebase/eslint-plugin-security-rules)
+firebase-applet-config.example.json  # Safe Firebase Web SDK config template (copy locally or use .env.local)
+firebase-blueprint.json              # Firestore collections & schema definitions
+firestore.rules                      # Hardened field-level Firestore security rules
 src/
 ├── app/                         # Route-level pages
 │   ├── admin/                   # Admin campus-wide ticket triage
@@ -135,9 +135,9 @@ VITE_FIREBASE_DEMO_MODE="false"
 - **Hybrid AI Routing (`src/lib/routing-engine.ts`):** When `VITE_GEMINI_API_KEY` is configured, `predictIssueRoutingWithAI()` calls `gemini-4-hydrogen` with structured JSON output (`responseSchema`), photo `inlineData` (when attached), and active duplicate candidates to generate a category, priority/SLA tier, 1-sentence technician diagnostic note, and semantic duplicate explanation. If the key is absent, offline, or latency exceeds `2.5s`, it immediately returns the deterministic keyword routing result and logs `[CampusMitra] Routing engine: Gemini AI` or `[CampusMitra] Routing engine: Deterministic fallback`. *(Production note: proxy Gemini API requests through a server-side `/api/*` route so secrets are never shipped in browser bundles.)*
 - **Firebase Config Precedence (`src/lib/firebase-config.ts`):**
   1. `VITE_FIREBASE_DEMO_MODE="true"` → local demo mode (`localStorage` + seeded campus tickets).
-  2. Valid `VITE_FIREBASE_*` environment variables → live Firebase.
-  3. Provisioned `firebase-applet-config.json` (when present) → live Firebase.
-  4. Missing or placeholder values → safe local demo mode so previews and unit tests always work out of the box.
+  2. Valid `VITE_FIREBASE_*` environment variables → live Firebase (recommended for GitHub/CI and production deployments).
+  3. Optional local gitignored config copied from `firebase-applet-config.example.json` (when present with non-placeholder values) → live Firebase.
+  4. Missing or placeholder values → safe local demo mode so previews, CI builds, and unit tests always work out of the box without committing credentials.
 
 ### 2. Hardened Firestore Collections & Field-Level Security Rules
 
@@ -200,7 +200,7 @@ npm install
 # 2. Start local development server (http://localhost:3000)
 npm run dev
 
-# 3. Run all 62 automated unit & workflow tests (hybrid AI routing, ticket storage, XSS/photo security, SLA, analytics, RBAC, Firebase config)
+# 3. Run all 64 automated unit & workflow tests (hybrid AI routing, ticket storage, XSS/photo security, SLA, analytics, RBAC, Firebase config)
 npm test
 
 # 4. Run strict TypeScript type-check (strict, noUnusedLocals, noUnusedParameters)
@@ -217,7 +217,7 @@ npm run build
 
 | Check | Command | Status |
 | :--- | :--- | :--- |
-| Automated Unit & Workflow Tests | `npm test` | Passing (62/62 tests across 8 test files) |
+| Automated Unit & Workflow Tests | `npm test` | Passing (64/64 tests across 8 test files) |
 | Strict TypeScript Check | `npm run lint` | Passing (0 errors) |
 | Firestore Security Rules Lint | `npx eslint firestore.rules` | Passing (0 errors, 0 warnings) |
 | Production Bundle Build | `npm run build` | Passing |

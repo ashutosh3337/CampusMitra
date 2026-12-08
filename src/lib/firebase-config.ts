@@ -79,8 +79,8 @@ export function isValidFirebaseConfig(
 /**
  * Resolves Firebase configuration with strict precedence:
  * 1. Explicit demo override (`VITE_FIREBASE_DEMO_MODE === "true"`) -> demo mode
- * 2. Complete `VITE_FIREBASE_*` environment variables -> env mode
- * 3. Provisioned `firebase-applet-config.json` fallback -> applet mode
+ * 2. Complete `VITE_FIREBASE_*` environment variables -> env mode (primary path in GitHub/CI builds)
+ * 3. Optional local gitignored `firebase-applet-config.json` (when present & non-placeholder) -> applet mode
  * 4. Otherwise -> safe local demo mode (`isConfigured: false`)
  */
 export function resolveFirebaseConfig(
