@@ -1,0 +1,6 @@
+{
+  "name": "CampusMitra",
+  "description": "Smart campus facility management platform for automated issue reporting, intelligent department routing, duplicate detection, and SLA analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

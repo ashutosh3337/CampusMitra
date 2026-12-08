@@ -1,0 +1,212 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net — default deny everything not explicitly permitted
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Strict Schema, Enum & Volumetric Guards)
+    // -------------------------------------------------------------------------
+    function isValidLocation(loc) {
+      return loc is map
+        && loc.keys().hasAll(['id', 'building', 'zone', 'floor', 'roomOrArea'])
+        && loc.keys().hasOnly(['id', 'building', 'zone', 'floor', 'roomOrArea'])
+        && loc.id is string && loc.id.size() >= 1 && loc.id.size() <= 64 && isValidId(loc.id)
+        && loc.building is string && loc.building.size() >= 1 && loc.building.size() <= 100
+        && loc.zone is string && loc.zone in ['Academic', 'Residential', 'Dining', 'Research Labs', 'Utilities']
+        && loc.floor is string && loc.floor.size() >= 1 && loc.floor.size() <= 40
+        && loc.roomOrArea is string && loc.roomOrArea.size() >= 1 && loc.roomOrArea.size() <= 80;
+    }
+
+    function isValidTicket(data, ticketId) {
+      return data.keys().hasAll([
+          'id',
+          'title',
+          'description',
+          'department',
+          'priority',
+          'status',
+          'building',
+          'room',
+          'createdAt',
+          'slaDeadline',
+          'upvotes',
+          'mergedCount',
+          'category',
+          'location',
+          'departmentId',
+          'departmentName',
+          'assignedTechnician',
+          'reporterId',
+          'reporterName',
+          'upvotedBy',
+          'autoCategorized',
+          'routingConfidence',
+          'slaDueAt',
+          'updatedAt',
+          'timeline'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'title',
+          'description',
+          'department',
+          'priority',
+          'status',
+          'building',
+          'room',
+          'createdAt',
+          'slaDeadline',
+          'upvotes',
+          'mergedCount',
+          'reportMethod',
+          'photos',
+          'category',
+          'location',
+          'departmentId',
+          'departmentName',
+          'assignedTechnician',
+          'reporterId',
+          'reporterName',
+          'upvotedBy',
+          'autoCategorized',
+          'routingConfidence',
+          'slaDueAt',
+          'resolvedAt',
+          'updatedAt',
+          'timeline'
+        ])
+        && data.id is string && data.id == ticketId && isValidId(data.id) && data.id.size() <= 32
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 140
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 2000
+        && data.department is string && data.department in [
+          'IT & Network Operations',
+          'Electrical & HVAC Engineering',
+          'Civil & Plumbing Services',
+          'Campus Dining & Hygiene',
+          'Hostel Estates & Warden Desk',
+          'Academic Lab Instrumentation'
+        ]
+        && data.department == data.departmentName
+        && data.priority is string && data.priority in ['low', 'medium', 'high', 'critical']
+        && data.status is string && data.status in ['open', 'routed', 'in_progress', 'resolved', 'closed']
+        && isValidLocation(data.location)
+        && data.building is string && data.building.size() >= 1 && data.building.size() <= 100 && data.building == data.location.building
+        && data.room is string && data.room.size() >= 1 && data.room.size() <= 80 && data.room == data.location.roomOrArea
+        && (!('reportMethod' in data) || (data.reportMethod is string && data.reportMethod in ['text', 'photo']))
+        && (!('photos' in data) || (
+          data.photos is list && data.photos.size() <= 3 && (data.photos.size() == 0 || data.photos[0] is map)
+        ))
+        && data.category is string && data.category in [
+          'wifi_network',
+          'electrical',
+          'plumbing',
+          'mess_dining',
+          'hostel_maintenance',
+          'lab_equipment'
+        ]
+        && data.departmentId is string && data.departmentId.size() >= 2 && data.departmentId.size() <= 40 && isValidId(data.departmentId)
+        && data.departmentName is string && data.departmentName.size() >= 2 && data.departmentName.size() <= 80
+        && data.assignedTechnician is string && data.assignedTechnician.size() >= 2 && data.assignedTechnician.size() <= 80
+        && data.reporterId is string && data.reporterId.size() >= 1 && data.reporterId.size() <= 128 && isValidId(data.reporterId)
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80
+        && data.upvotes is int && data.upvotes >= 0 && data.upvotes <= 500
+        && data.mergedCount is int && data.mergedCount >= 0 && data.mergedCount <= 500
+        && data.upvotedBy is list && data.upvotedBy.size() >= 1 && data.upvotedBy.size() <= 200 && data.upvotedBy[0] is string
+        && data.autoCategorized is bool
+        && data.routingConfidence is number && data.routingConfidence >= 0 && data.routingConfidence <= 1
+        && data.slaDueAt is string && data.slaDueAt.size() >= 10 && data.slaDueAt.size() <= 40
+        && data.slaDeadline is string && data.slaDeadline.size() >= 10 && data.slaDeadline.size() <= 40 && data.slaDeadline == data.slaDueAt
+        && (!('resolvedAt' in data) || (data.resolvedAt is string && data.resolvedAt.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.timeline is list && data.timeline.size() >= 1 && data.timeline.size() <= 50 && data.timeline[0] is map;
+    }
+
+    function isValidSeedMetadata(data) {
+      return data.keys().hasAll(['seeded', 'version', 'count', 'seededAt'])
+        && data.keys().hasOnly(['seeded', 'version', 'count', 'seededAt'])
+        && data.seeded is bool && data.seeded == true
+        && data.version is int && data.version >= 1 && data.version <= 10
+        && data.count is int && data.count >= 1 && data.count <= 25
+        && data.seededAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId} & /admins/{userId} — Strictly locked down for clients
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow read, write: if false;
+    }
+
+    match /admins/{userId} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /meta/seed — Write-once sentinel for idempotent initial campus seeding
+    // -------------------------------------------------------------------------
+    match /meta/{metaId} {
+      allow get: if metaId == 'seed';
+      allow list: if false;
+      allow create: if metaId == 'seed' && isValidSeedMetadata(incoming());
+      allow update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /tickets/{ticketId} — Live cross-device campus tickets (No-login hackathon demo)
+    // Strictly schema-validated; blocks arbitrary extra fields and unauthorized deletes.
+    // -------------------------------------------------------------------------
+    match /tickets/{ticketId} {
+      allow get: if isValidId(ticketId);
+      allow list: if request.query.limit != null && request.query.limit <= 50;
+
+      allow create: if isValidId(ticketId)
+        && isValidTicket(incoming(), ticketId);
+
+      allow update: if isValidId(ticketId)
+        && isValidTicket(incoming(), ticketId)
+        && incoming().id == existing().id
+        && incoming().reporterId == existing().reporterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'priority',
+          'department',
+          'building',
+          'room',
+          'slaDueAt',
+          'slaDeadline',
+          'resolvedAt',
+          'assignedTechnician',
+          'departmentId',
+          'departmentName',
+          'timeline',
+          'upvotes',
+          'mergedCount',
+          'upvotedBy',
+          'photos',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}

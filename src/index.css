@@ -1,0 +1,155 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-brand-primary: #1D4ED8;
+  --color-brand-primary-hover: #1E40AF;
+  --color-brand-primary-dark: #38BDF8;
+  --color-brand-emerald: #059669;
+  --color-brand-emerald-dark: #34D399;
+  --color-brand-accent: #D97706;
+  --color-brand-accent-dark: #FBBF24;
+}
+
+@layer base {
+  :root {
+    --surface-canvas: #F6F8FB;
+    --surface-card: #FFFFFF;
+    --surface-subtle: #EDF2F7;
+    --border-hairline: rgba(15, 23, 42, 0.08);
+    --text-primary: #0B1220;
+    --text-secondary: #475569;
+    --text-muted: #64748B;
+    --focus-ring: #1D4ED8;
+  }
+
+  .dark {
+    --surface-canvas: #060913;
+    --surface-card: #0C1324;
+    --surface-subtle: #141E33;
+    --border-hairline: rgba(255, 255, 255, 0.08);
+    --text-primary: #F1F5F9;
+    --text-secondary: #CBD5E1;
+    --text-muted: #94A3B8;
+    --focus-ring: #38BDF8;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--surface-canvas);
+    background-image: radial-gradient(rgba(51, 65, 85, 0.32) 1.2px, transparent 1.2px);
+    background-size: 22px 22px;
+    color: var(--text-primary);
+    overflow-x: hidden;
+  }
+
+  .dark body {
+    background-image: radial-gradient(rgba(148, 163, 184, 0.24) 1.15px, transparent 1.15px);
+    background-size: 22px 22px;
+  }
+
+  .dark body,
+  .dark p,
+  .dark li {
+    letter-spacing: 0.008em;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+.glass-surface {
+  background-color: rgba(246, 248, 251, 0.78);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+
+.dark .glass-surface {
+  background-color: rgba(6, 9, 19, 0.78);
+}
+
+.campus-grid-bg {
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(29, 78, 216, 0.09), transparent 44%),
+    radial-gradient(circle at 82% 18%, rgba(5, 150, 105, 0.07), transparent 40%),
+    radial-gradient(rgba(51, 65, 85, 0.30) 1.2px, transparent 1.2px);
+  background-size: 100% 100%, 100% 100%, 22px 22px;
+}
+
+.dark .campus-grid-bg {
+  background-image:
+    radial-gradient(circle at 72% 28%, rgba(56, 189, 248, 0.16), transparent 46%),
+    radial-gradient(circle at 22% 14%, rgba(29, 78, 216, 0.18), transparent 48%),
+    radial-gradient(rgba(148, 163, 184, 0.24) 1.15px, transparent 1.15px);
+  background-size: 100% 100%, 100% 100%, 22px 22px;
+}
+
+.hero-dot-glow {
+  background-image:
+    radial-gradient(ellipse 68% 62% at 62% 42%, rgba(37, 99, 235, 0.16), transparent 70%),
+    radial-gradient(ellipse 45% 45% at 80% 72%, rgba(5, 150, 105, 0.12), transparent 68%);
+}
+
+.dark .hero-dot-glow {
+  background-image:
+    radial-gradient(ellipse 65% 60% at 62% 40%, rgba(56, 189, 248, 0.18), transparent 68%),
+    radial-gradient(ellipse 46% 46% at 82% 76%, rgba(52, 211, 153, 0.12), transparent 68%);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes live-pulse-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.65;
+  }
+  70% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+}
+
+.animate-live-pulse {
+  animation: live-pulse-ring 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,306 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated CampusMitra campus member profile with role-based access attributes.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Sanitized full display name of the campus member.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Institutional email address (PII, restricted to owner and admins).",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "campusId": {
+          "type": "string",
+          "description": "Student, Staff, or Admin institutional ID.",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student", "staff", "admin"],
+          "description": "Authoritative RBAC role."
+        },
+        "departmentId": {
+          "type": "string",
+          "description": "Assigned department ID for staff users.",
+          "maxLength": 40
+        },
+        "department": {
+          "type": "string",
+          "description": "Human-readable department or faculty name.",
+          "maxLength": 80
+        },
+        "hostelOrOffice": {
+          "type": "string",
+          "description": "Residential hostel or office desk location.",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["id", "fullName", "email", "campusId", "role", "createdAt", "updatedAt"]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Trusted administrator grant record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "email", "grantedAt"]
+    },
+    "FacilityTicket": {
+      "title": "FacilityTicket",
+      "description": "Smart campus facility issue report with auto-routing metadata, SLA tracking, photo references, and timeline entries.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Ticket identifier (e.g., CM-1050).",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "department": {
+          "type": "string",
+          "enum": [
+            "IT & Network Operations",
+            "Electrical & HVAC Engineering",
+            "Civil & Plumbing Services",
+            "Campus Dining & Hygiene",
+            "Hostel Estates & Warden Desk",
+            "Academic Lab Instrumentation"
+          ]
+        },
+        "reportMethod": {
+          "type": "string",
+          "enum": ["text", "photo"]
+        },
+        "photos": {
+          "type": "array",
+          "description": "Up to 3 Firebase Storage photo metadata references (never raw base64 blobs)."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "wifi_network",
+            "electrical",
+            "plumbing",
+            "mess_dining",
+            "hostel_maintenance",
+            "lab_equipment"
+          ]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "critical"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "routed", "in_progress", "resolved", "closed"]
+        },
+        "building": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "room": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "location": {
+          "type": "object",
+          "description": "Building, zone, floor, and roomOrArea metadata."
+        },
+        "departmentId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "departmentName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "assignedTechnician": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "reporterId": {
+          "type": "string",
+          "description": "Campus reporter identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "upvotes": {
+          "type": "integer",
+          "description": "Total student endorsements / merged duplicate reports (0..500)."
+        },
+        "mergedCount": {
+          "type": "integer",
+          "description": "Count of absorbed duplicate reports (0..500)."
+        },
+        "upvotedBy": {
+          "type": "array",
+          "description": "Bounded list of reporter IDs who upvoted this ticket (max 200)."
+        },
+        "autoCategorized": {
+          "type": "boolean"
+        },
+        "routingConfidence": {
+          "type": "number"
+        },
+        "slaDueAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 40
+        },
+        "slaDeadline": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 40
+        },
+        "resolvedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "timeline": {
+          "type": "array",
+          "description": "Bounded audit trail of routing and resolution updates (max 50)."
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "description",
+        "department",
+        "priority",
+        "status",
+        "building",
+        "room",
+        "createdAt",
+        "slaDeadline",
+        "upvotes",
+        "mergedCount",
+        "category",
+        "location",
+        "departmentId",
+        "departmentName",
+        "assignedTechnician",
+        "reporterId",
+        "reporterName",
+        "upvotedBy",
+        "autoCategorized",
+        "routingConfidence",
+        "slaDueAt",
+        "updatedAt",
+        "timeline"
+      ]
+    },
+    "SeedMetadata": {
+      "title": "SeedMetadata",
+      "description": "Idempotent sentinel record tracking automatic initial campus ticket seeding.",
+      "type": "object",
+      "properties": {
+        "seeded": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "seededAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["seeded", "version", "count", "seededAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private campus user profile documents (PII isolated to owner and admins)."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Authoritative admin role grant documents."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/FacilityTicket" },
+      "description": "Campus facility issue tickets synced in real time across Student, Staff, and Admin workspaces."
+    },
+    "/meta/{metaId}": {
+      "schema": { "$ref": "#/entities/SeedMetadata" },
+      "description": "Write-once sentinel metadata preventing duplicate automatic seeding."
+    }
+  }
+}
